@@ -5,6 +5,11 @@ on:
     branches:
       - main
 
+# grant the GITHUB_TOKEN the rights needed to push & publish pages
+permissions:
+  contents: write
+  pages: write
+
 jobs:
   publish:
     runs-on: ubuntu-latest
