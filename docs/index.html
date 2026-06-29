@@ -16,6 +16,28 @@
       color: #e2e8f0;
       padding: 24px;
     }
+    .active-panel {
+      position: relative;
+      overflow: hidden;
+    }
+    .active-panel.flash-screen::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: rgba(255, 255, 255, 0.92);
+      pointer-events: none;
+      opacity: 0;
+      animation: countdown-flash 0.6s ease-in-out 3;
+      z-index: 2;
+    }
+    .active-panel > * {
+      position: relative;
+      z-index: 1;
+    }
+    @keyframes countdown-flash {
+      0%, 100% { opacity: 0; }
+      20%, 60% { opacity: 0.9; }
+    }
     .container {
       width: min(100%, 980px);
       background: rgba(14, 26, 51, 0.98);
@@ -133,6 +155,7 @@
       align-items: center;
       justify-items: center;
       text-align: center;
+      transition: background 0.2s ease;
     }
     .active-panel h2 {
       margin: 0;
@@ -236,7 +259,15 @@
           Round duration
           <select id="duration">
             <option value="30">30 seconds</option>
-            <option value="60">60 seconds</option>
+            <option value="60" selected>60 seconds</option>
+          </select>
+        </label>
+        <label class="duration-label">
+          Players
+          <select id="player-count">
+            <option value="2">2 players</option>
+            <option value="3">3 players</option>
+            <option value="4" selected>4 players</option>
           </select>
         </label>
         <button type="button" class="button-secondary" id="reset-button">Reset timer</button>
@@ -266,6 +297,7 @@
   <script>
     const playersContainer = document.getElementById('players');
     const durationSelect = document.getElementById('duration');
+    const playerCountSelect = document.getElementById('player-count');
     const nameInputs = [
       document.getElementById('name-0'),
       document.getElementById('name-1'),
@@ -273,6 +305,7 @@
       document.getElementById('name-3')
     ];
     const setupPanel = document.getElementById('setup-panel');
+    const activePanel = document.getElementById('active-panel');
     const toggleSetupButton = document.getElementById('toggle-setup');
     const resetButton = document.getElementById('reset-button');
     const currentPlayerLabel = document.getElementById('current-player-label');
@@ -280,15 +313,16 @@
     const activeHint = document.getElementById('active-hint');
 
     const playerState = [
-      { name: 'Player 1', remaining: 30, active: false, paused: false },
-      { name: 'Player 2', remaining: 30, active: false, paused: false },
-      { name: 'Player 3', remaining: 30, active: false, paused: false },
-      { name: 'Player 4', remaining: 30, active: false, paused: false }
+      { name: 'Player 1', remaining: 60, active: false, paused: false },
+      { name: 'Player 2', remaining: 60, active: false, paused: false },
+      { name: 'Player 3', remaining: 60, active: false, paused: false },
+      { name: 'Player 4', remaining: 60, active: false, paused: false }
     ];
 
     let intervalId = null;
     let currentPlayer = null;
     let setupVisible = true;
+    let playerCount = Number(playerCountSelect.value);
 
     function formatTime(seconds) {
       const m = Math.floor(seconds / 60).toString().padStart(2, '0');
@@ -296,9 +330,29 @@
       return `${m}:${s}`;
     }
 
+    function updateTimerWarning(seconds) {
+      if (currentPlayer === null) {
+        activePanel.style.background = '';
+        return;
+      }
+
+      if (seconds <= 10) {
+        const ratio = 1 - Math.max(seconds, 0) / 10;
+        const start = { r: 10, g: 21, b: 46 };
+        const end = { r: 220, g: 38, b: 38 };
+        const r = Math.round(start.r + ratio * (end.r - start.r));
+        const g = Math.round(start.g + ratio * (end.g - start.g));
+        const b = Math.round(start.b + ratio * (end.b - start.b));
+        activePanel.style.background = `linear-gradient(180deg, rgba(${r}, ${g}, ${b}, 0.96), rgba(${Math.max(r - 10, 0)}, ${Math.max(g - 10, 0)}, ${Math.max(b - 10, 0)}, 0.95))`;
+      } else {
+        activePanel.style.background = '';
+      }
+    }
+
     function renderPlayers() {
       playersContainer.innerHTML = '';
       playerState.forEach((player, index) => {
+        if (index >= playerCount) return;
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'player-card' + (player.active ? ' active' : '');
@@ -318,10 +372,12 @@
         currentPlayerLabel.textContent = player.name;
         timerDisplay.textContent = formatTime(player.remaining);
         activeHint.textContent = player.paused ? 'Timer is paused. Tap the player again to resume.' : 'Tap the active player again to pause.';
+        updateTimerWarning(player.remaining);
       } else {
         currentPlayerLabel.textContent = 'Select a player to start';
         timerDisplay.textContent = '00:00';
         activeHint.textContent = 'Pick a player above. The current turn timer will appear here.';
+        updateTimerWarning(null);
       }
     }
 
@@ -330,11 +386,36 @@
       renderPlayers();
     }
 
+    function updatePlayerCount() {
+      playerCount = Number(playerCountSelect.value);
+      nameInputs.forEach((input, idx) => {
+        input.parentElement.style.display = idx < playerCount ? 'flex' : 'none';
+      });
+      if (currentPlayer !== null && currentPlayer >= playerCount) {
+        playerState.forEach((player, idx) => {
+          if (idx >= playerCount) {
+            player.active = false;
+            player.paused = false;
+          }
+        });
+        currentPlayer = null;
+        resetInterval();
+      }
+      renderPlayers();
+    }
+
     function resetInterval() {
       if (intervalId !== null) {
         clearInterval(intervalId);
         intervalId = null;
       }
+    }
+
+    function flashScreen() {
+      activePanel.classList.add('flash-screen');
+      setTimeout(() => {
+        activePanel.classList.remove('flash-screen');
+      }, 0.6 * 1000 * 3);
     }
 
     function startCountdown(index) {
@@ -347,20 +428,21 @@
       intervalId = setInterval(() => {
         const player = playerState[index];
         if (player.remaining <= 0) {
-          stopCurrentPlayer();
+          stopCurrentPlayer(true);
           return;
         }
         player.remaining -= 1;
         renderPlayers();
-        if (player.remaining <= 0) stopCurrentPlayer();
+        if (player.remaining <= 0) stopCurrentPlayer(true);
       }, 1000);
       renderPlayers();
     }
 
-    function stopCurrentPlayer() {
+    function stopCurrentPlayer(flash = false) {
       if (currentPlayer === null) return;
       playerState[currentPlayer].paused = true;
       resetInterval();
+      if (flash) flashScreen();
       renderPlayers();
     }
 
@@ -408,11 +490,13 @@
       }
     });
 
+    playerCountSelect.addEventListener('change', updatePlayerCount);
+
     nameInputs.forEach((input, idx) => {
       input.addEventListener('input', () => updateName(idx));
     });
 
-    renderPlayers();
+    updatePlayerCount();
   </script>
 </body>
 </html>
